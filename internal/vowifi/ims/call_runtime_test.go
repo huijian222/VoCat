@@ -2,7 +2,9 @@ package ims
 
 import (
 	"context"
+	"errors"
 	"io"
+	"log/slog"
 	"net"
 	"os"
 	"path/filepath"
@@ -376,5 +378,52 @@ func TestRejectedInviteACKUsesOriginalTransaction(t *testing.T) {
 		if !strings.Contains(ack, expected) {
 			t.Fatalf("rejected INVITE ACK omitted %q:\n%s", expected, ack)
 		}
+	}
+}
+
+func TestCallMediaRefusesCodecThatCannotBeBridgedAndLogsNegotiation(t *testing.T) {
+	media, err := newRTPMedia(net.IPv4(127, 0, 0, 1))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer media.Close()
+	var logs strings.Builder
+	session := &Session{
+		calls:    make(map[string]*imsCall),
+		provider: &Provider{config: Config{Logger: slog.New(slog.NewTextHandler(&logs, nil))}},
+	}
+	call := &imsCall{callID: "call-1", media: media, public: vowifi.Call{ID: "call-1", Direction: "incoming", State: "active"}}
+	session.calls[call.callID] = call
+
+	if err := media.configureRemote(carrierAudioSDP("104 102", "a=rtpmap:104 AMR-WB/16000", "a=rtpmap:102 AMR/8000")); err != nil {
+		t.Fatal(err)
+	}
+	session.setCallMediaReady(call.callID)
+	calls := session.Calls()
+	if len(calls) != 1 || !calls[0].MediaReady || calls[0].AudioSupported || calls[0].Codec != "AMR-WB" {
+		t.Fatalf("AMR call = %#v", calls)
+	}
+	if _, err := session.CallMedia(context.Background(), call.callID); !errors.Is(err, ErrCallCodecUnsupported) {
+		t.Fatalf("CallMedia error = %v, want ErrCallCodecUnsupported", err)
+	}
+	if text := logs.String(); !strings.Contains(text, "level=WARN") || !strings.Contains(text, "codec=AMR-WB") ||
+		!strings.Contains(text, "remote_offered=AMR-WB,AMR") {
+		t.Fatalf("missing negotiation warning: %s", text)
+	}
+
+	// A re-INVITE that offers G.711 enables bridging and logs the change once.
+	if err := media.configureRemote(carrierAudioSDP("104 8", "a=rtpmap:104 AMR-WB/16000", "a=rtpmap:8 PCMA/8000")); err != nil {
+		t.Fatal(err)
+	}
+	session.setCallMediaReady(call.callID)
+	session.setCallMediaReady(call.callID)
+	if calls := session.Calls(); !calls[0].AudioSupported || calls[0].Codec != "PCMA" {
+		t.Fatalf("G.711 call = %#v", calls[0])
+	}
+	if _, err := session.CallMedia(context.Background(), call.callID); err != nil {
+		t.Fatalf("CallMedia with PCMA: %v", err)
+	}
+	if count := strings.Count(logs.String(), "IMS call media negotiated"); count != 2 {
+		t.Fatalf("negotiation logged %d times, want 2:\n%s", count, logs.String())
 	}
 }
