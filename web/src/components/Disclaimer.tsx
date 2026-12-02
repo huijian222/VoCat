@@ -42,8 +42,8 @@ function ZhItems() {
         <strong className="text-indigo-600 dark:text-indigo-400">不得使用属于他人的生产用订户凭证</strong>。
       </Item>
       <Item index={3}>
-        对 MCC 460 / 461（中国大陆）SIM 卡，系统将<strong className="text-red-500 dark:text-red-400">自动强制飞行模式并写入卡策略</strong>
-        ；向 +86 号段发送短信会被服务端拦截。上述为代码层强制控制，严禁移除、绕过、禁用、伪装或破坏。
+        你须自行确保所用 SIM/eSIM、所在地区与目标号码符合适用法律、运营商政策与合同义务；
+        <strong className="text-red-500 dark:text-red-400">不得用于任何未授权或违法的电信活动</strong>。
       </Item>
       <Item index={4}>
         <strong className="text-red-500 dark:text-red-400">禁止用途：</strong>
@@ -91,12 +91,12 @@ function EnItems() {
         .
       </Item>
       <Item index={3}>
-        For MCC 460 / 461 (Chinese mainland) SIM cards, the system will{" "}
+        You are responsible for ensuring that the SIM/eSIM, your region, and the destination numbers you use comply
+        with applicable laws, operator policies, and contractual obligations;{" "}
         <strong className="text-red-500 dark:text-red-400">
-          automatically force airplane mode and write a card policy
+          the software must not be used for any unauthorized or unlawful telecom activity
         </strong>
-        ; SMS to +86 numbers is blocked by the server. These are code-enforced controls and must not be removed,
-        bypassed, disabled, disguised, or tampered with.
+        .
       </Item>
       <Item index={4}>
         <strong className="text-red-500 dark:text-red-400">Prohibited uses:</strong>{" "}
