@@ -44,6 +44,9 @@ type imsCall struct {
 	pracked        map[string]bool
 	sessionExpires int
 	sessionCancel  context.CancelFunc
+	// loggedCodec is the last negotiated codec written to the log, so
+	// re-INVITEs and repeated provisional SDP log only real changes.
+	loggedCodec string
 }
 
 func (session *Session) Calls() []vowifi.Call {
@@ -901,12 +904,40 @@ func (session *Session) setCallDiagnostic(id string, code int, reason string) {
 }
 
 func (session *Session) setCallMediaReady(id string) {
+	var (
+		logIt          bool
+		direction      string
+		codec          string
+		offered        []string
+		audioSupported bool
+	)
 	session.callMu.Lock()
 	if call := session.calls[id]; call != nil && call.media != nil {
+		codec, offered = call.media.negotiation()
+		audioSupported = call.media.audioSupported()
 		call.public.MediaReady = call.media.ready()
-		call.public.Codec = call.media.Codec()
+		call.public.Codec = codec
+		call.public.AudioSupported = audioSupported
+		direction = call.public.Direction
+		if codec != "" && codec != call.loggedCodec {
+			call.loggedCodec = codec
+			logIt = true
+		}
 	}
 	session.callMu.Unlock()
+	if !logIt || session.provider == nil || session.provider.config.Logger == nil {
+		return
+	}
+	logger := session.provider.config.Logger
+	attributes := []any{
+		"category", "call", "device_id", session.request.DeviceID, "call_id", id, "direction", direction,
+		"codec", codec, "remote_offered", strings.Join(offered, ","), "audio_supported", audioSupported,
+	}
+	if audioSupported {
+		logger.Info("IMS call media negotiated", attributes...)
+		return
+	}
+	logger.Warn("IMS call media negotiated with a codec that cannot be bridged; the call connects without audio", attributes...)
 }
 
 func (session *Session) CallMedia(_ context.Context, id string) (vowifi.CallMedia, error) {
@@ -918,6 +949,9 @@ func (session *Session) CallMedia(_ context.Context, id string) (vowifi.CallMedi
 	}
 	if call.public.State != "active" || call.media == nil || !call.media.ready() {
 		return nil, ErrCallState
+	}
+	if !call.media.audioSupported() {
+		return nil, fmt.Errorf("%w: %s", ErrCallCodecUnsupported, call.media.Codec())
 	}
 	return call.media, nil
 }

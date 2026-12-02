@@ -449,7 +449,10 @@ type Call struct {
 	Reason     string     `json:"reason,omitempty"`
 	MediaReady bool       `json:"media_ready,omitempty"`
 	Codec      string     `json:"codec,omitempty"`
-	EndedAt    *time.Time `json:"ended_at,omitempty"`
+	// AudioSupported reports whether the negotiated codec can be bridged as
+	// PCM through CallMedia. Only G.711 (PCMA/PCMU) is currently supported.
+	AudioSupported bool       `json:"audio_supported"`
+	EndedAt        *time.Time `json:"ended_at,omitempty"`
 }
 
 // CallController is an optional capability of an IMS session. Media remains a

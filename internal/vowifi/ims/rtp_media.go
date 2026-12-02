@@ -19,6 +19,17 @@ const (
 	rtpPacketSamples = 160
 )
 
+// ErrCallCodecUnsupported reports a negotiated codec that this media bridge
+// cannot transcode to linear PCM. Signalling still proceeds so the call can be
+// connected, but no audio is bridged instead of emitting noise.
+var ErrCallCodecUnsupported = errors.New("ims: negotiated audio codec is not supported for audio bridging")
+
+// pcmTranscodable reports whether the codec can be converted to and from the
+// 8 kHz linear PCM exposed by CallMedia. Only G.711 is implemented.
+func pcmTranscodable(codec string) bool {
+	return codec == "PCMA" || codec == "PCMU"
+}
+
 type rtpMedia struct {
 	conn *net.UDPConn
 
@@ -26,6 +37,7 @@ type rtpMedia struct {
 	remote      *net.UDPAddr
 	codec       string
 	payloadType byte
+	offered     []string
 
 	writeMu   sync.Mutex
 	pending   []int16
@@ -68,6 +80,21 @@ func (media *rtpMedia) ready() bool {
 	media.mu.RLock()
 	defer media.mu.RUnlock()
 	return media.remote != nil && media.codec != ""
+}
+
+// audioSupported reports whether negotiated media can be bridged as PCM.
+func (media *rtpMedia) audioSupported() bool {
+	media.mu.RLock()
+	defer media.mu.RUnlock()
+	return media.remote != nil && pcmTranscodable(media.codec)
+}
+
+// negotiation returns the selected codec and the remote's audio formats in
+// offer order, for diagnostics.
+func (media *rtpMedia) negotiation() (string, []string) {
+	media.mu.RLock()
+	defer media.mu.RUnlock()
+	return media.codec, append([]string(nil), media.offered...)
 }
 
 func (media *rtpMedia) offerSDP(local net.IP) []byte {
@@ -145,8 +172,12 @@ func (media *rtpMedia) configureRemote(body []byte) error {
 	if err != nil {
 		return err
 	}
-	var codec string
-	var payload byte
+	type audioFormat struct {
+		name    string
+		payload byte
+	}
+	var candidates []audioFormat
+	offered := make([]string, 0, len(formats))
 	for _, value := range formats {
 		parsed, parseErr := strconv.Atoi(value)
 		if parseErr != nil || parsed < 0 || parsed > 127 {
@@ -165,10 +196,26 @@ func (media *rtpMedia) configureRemote(body []byte) error {
 				name = fmt.Sprintf("PAYLOAD-%d", parsed)
 			}
 		}
-		if name != "TELEPHONE-EVENT" {
-			codec, payload = name, byte(parsed)
+		if name == "TELEPHONE-EVENT" {
+			continue
+		}
+		offered = append(offered, name)
+		candidates = append(candidates, audioFormat{name: name, payload: byte(parsed)})
+	}
+	// Prefer the first codec the PCM bridge can transcode, even when the remote
+	// ranks it lower. Without one, keep the remote's first audio format so the
+	// call still connects (e.g. scheduled keep-alive calls); audio bridging is
+	// then refused explicitly rather than decoding AMR as G.711 noise.
+	var codec string
+	var payload byte
+	for _, candidate := range candidates {
+		if pcmTranscodable(candidate.name) {
+			codec, payload = candidate.name, candidate.payload
 			break
 		}
+	}
+	if codec == "" && len(candidates) > 0 {
+		codec, payload = candidates[0].name, candidates[0].payload
 	}
 	if codec == "" && len(formats) > 0 {
 		if parsed, parseErr := strconv.Atoi(formats[0]); parseErr == nil && parsed >= 0 && parsed <= 127 {
@@ -182,6 +229,7 @@ func (media *rtpMedia) configureRemote(body []byte) error {
 	media.remote = &net.UDPAddr{IP: address, Port: port}
 	media.codec = codec
 	media.payloadType = payload
+	media.offered = offered
 	media.mu.Unlock()
 	return nil
 }
@@ -254,6 +302,9 @@ func (media *rtpMedia) WritePCM(samples []int16) error {
 	if remote == nil || codec == "" {
 		return errors.New("ims: RTP media is not negotiated")
 	}
+	if !pcmTranscodable(codec) {
+		return fmt.Errorf("%w: %s", ErrCallCodecUnsupported, codec)
+	}
 	media.writeMu.Lock()
 	defer media.writeMu.Unlock()
 	media.pending = append(media.pending, samples...)
@@ -294,6 +345,9 @@ func (media *rtpMedia) receive() {
 		}
 		media.mu.Unlock()
 		if remote == nil || !remote.IP.Equal(source.IP) || count < 12 || packet[0]>>6 != 2 || packet[1]&0x7f != payload {
+			continue
+		}
+		if !pcmTranscodable(codec) {
 			continue
 		}
 		header := 12 + int(packet[0]&0x0f)*4
