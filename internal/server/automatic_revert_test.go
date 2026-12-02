@@ -61,7 +61,7 @@ func (c *revertTestController) ESIMSwitchProfile(_ context.Context, _ string, ic
 }
 
 func TestAutomaticTaskRevertToInitialProfile(t *testing.T) {
-	s := blockedRegionServer(t, "310260123456789")
+	s := newTestServerWithSIM(t, "310260123456789")
 	s.vowifi = &fakeVoWiFiController{}
 
 	ctrl := &revertTestController{
@@ -167,7 +167,7 @@ func TestAutomaticTaskRevertToInitialProfile(t *testing.T) {
 }
 
 func TestAutomaticTaskDoNotRevertWhenDisabled(t *testing.T) {
-	s := blockedRegionServer(t, "310260123456789")
+	s := newTestServerWithSIM(t, "310260123456789")
 	s.vowifi = nil
 
 	ctrl := &revertTestController{
@@ -217,7 +217,7 @@ func TestAutomaticTaskDoNotRevertWhenDisabled(t *testing.T) {
 }
 
 func TestAutomaticTaskRevertsEvenOnTaskFailure(t *testing.T) {
-	s := blockedRegionServer(t, "310260123456789")
+	s := newTestServerWithSIM(t, "310260123456789")
 	s.vowifi = nil
 
 	ctrl := &revertTestController{
@@ -267,7 +267,7 @@ func TestAutomaticTaskRevertsEvenOnTaskFailure(t *testing.T) {
 }
 
 func TestAutomaticTaskSameProfileDoesNotSwitch(t *testing.T) {
-	s := blockedRegionServer(t, "310260123456789")
+	s := newTestServerWithSIM(t, "310260123456789")
 	s.vowifi = nil
 
 	ctrl := &revertTestController{

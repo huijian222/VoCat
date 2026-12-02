@@ -9,6 +9,7 @@ import (
 
 	"vocat/internal/device"
 	"vocat/internal/modem"
+	"vocat/internal/store"
 )
 
 // fakeDeviceController is a stub DeviceController that resolves one discovered
@@ -128,6 +129,28 @@ func (f fakeDeviceController) ESIMChipInfo(context.Context, string) (*device.Esi
 
 func regionTestLogger() *slog.Logger {
 	return slog.New(slog.NewTextHandler(io.Discard, nil))
+}
+
+// newTestServerWithSIM builds a Server backed by an in-memory store and one
+// discovered device whose snapshot carries the given IMSI.
+func newTestServerWithSIM(t *testing.T, imsi string) *Server {
+	t.Helper()
+	database, err := store.Open(context.Background(), ":memory:")
+	if err != nil {
+		t.Fatalf("store.Open: %v", err)
+	}
+	t.Cleanup(func() { _ = database.Close() })
+	return &Server{
+		store:               database,
+		logger:              regionTestLogger(),
+		maxRequestBodyBytes: 4096,
+		devices: fakeDeviceController{entry: device.Device{
+			ID:         "dev1",
+			Discovered: true,
+			Snapshot:   &device.Snapshot{DeviceID: "dev1", IMSI: imsi},
+		}},
+		vowifi: &fakeVoWiFiController{},
+	}
 }
 
 func TestCountryNameForMCC(t *testing.T) {
