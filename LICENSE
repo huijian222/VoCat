@@ -64,13 +64,6 @@ Users must not use production subscriber credentials belonging to another person
 
 The Software may reject SIM/eSIM resources that do not satisfy its testing policies.
 
-## 6. Restricted MCC/MNC Access
-
-For security, compliance, and anti-abuse purposes, certain Mobile Country Codes (MCCs), Mobile Network Codes (MNCs), operators, subscriber identities, or network environments may be restricted.
-
-This may include, without limitation, SIM cards associated with MCC 460.
-
-Users must not circumvent such restrictions by modifying subscriber identifiers, device configuration, runtime state, network routing, source code, binaries, or other technical mechanisms.
 
 ## 7. Device Limits
 
